@@ -38,6 +38,8 @@ import io.micronaut.core.reflect.ReflectionUtils;
 import io.micronaut.core.reflect.exception.InstantiationException;
 import io.micronaut.core.reflect.exception.InvocationException;
 import io.micronaut.core.type.Argument;
+import io.micronaut.inject.BeanDefinition;
+import io.micronaut.inject.qualifiers.Qualifiers;
 import jakarta.annotation.Priority;
 import jakarta.enterprise.event.Observes;
 import jakarta.enterprise.inject.Any;
@@ -120,7 +122,10 @@ public final class ReflectivePortableExtensions implements PortableExtensions {
         // the classes that were discovered, each with what the observers added to it, which AfterBeanDiscovery
         // describes and no other
         Map<Class<?>, List<Annotation>> discovered = new LinkedHashMap<>();
-        for (Class<?> type : beanClassesOf(applicationBeans(container, extensions))) {
+        Set<Class<?>> discoveredTypes = beanClassesOf(applicationBeans(container, extensions));
+        // an interceptor is a type the container discovers as well, though it is never injected (section 11.5.6)
+        discoveredTypes.addAll(interceptorClassesOf(container));
+        for (Class<?> type : discoveredTypes) {
             PortableEvents.AnnotatedTypeEvent<?> event = new PortableEvents.AnnotatedTypeEvent<>(type, types);
             fire(observers, event, Argument.of(ProcessAnnotatedType.class, Argument.of(type)), problems);
             discovered.put(type, List.copyOf(event.added()));
@@ -241,6 +246,20 @@ public final class ReflectivePortableExtensions implements PortableExtensions {
         for (Bean<?> bean : beans) {
             if (producerOf(bean) == null) {
                 types.add(bean.getBeanClass());
+            }
+        }
+        return types;
+    }
+
+    /**
+     * The classes of the interceptors of the application.
+     */
+    private static Set<Class<?>> interceptorClassesOf(CdiBeanContainer container) {
+        Set<Class<?>> types = new LinkedHashSet<>();
+        for (BeanDefinition<Object> definition : container.beanContext().getBeanDefinitions(
+            Qualifiers.byStereotype(Interceptor.class))) {
+            if (!definition.isAbstract() && !ExtensionComponents.isInfrastructure(definition)) {
+                types.add(definition.getBeanType());
             }
         }
         return types;
