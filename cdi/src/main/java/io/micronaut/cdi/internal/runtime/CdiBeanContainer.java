@@ -1133,12 +1133,22 @@ public final class CdiBeanContainer implements ELAwareBeanManager, MicronautBean
 
     /**
      * Validates an injection point a program hands over as the container validates the points of its beans as it
-     * starts, by resolving it (section 5.2.2): one no bean satisfies, or more than one does, is reported as the
-     * {@code InjectionException} of that resolution. No bean is created.
+     * starts, by resolving it (section 5.2.2): one no bean satisfies, or more than one does, or one that resolves to
+     * a bean in a normal scope that cannot be proxied, is reported as the {@code InjectionException} of that
+     * resolution. No bean is created.
      */
     @Override
     public void validate(InjectionPoint injectionPoint) {
-        resolvedFor(injectionPoint);
+        Bean<?> bean = resolvedFor(injectionPoint);
+        if (bean instanceof CdiBean<?> cdiBean) {
+            // section 3.11: a point that resolves to a bean in a normal scope that cannot be proxied is a
+            // deployment problem, which the container reports for the points of its own beans as it starts
+            String unproxyable = cdiBean.definition().getAnnotationMetadata()
+                .stringValue(CdiUnproxyable.class).orElse(null);
+            if (unproxyable != null) {
+                throw new UnproxyableResolutionException(unproxyable);
+            }
+        }
     }
 
     /**
