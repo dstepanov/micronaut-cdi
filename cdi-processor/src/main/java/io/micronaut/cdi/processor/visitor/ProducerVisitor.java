@@ -408,7 +408,7 @@ public final class ProducerVisitor implements TypeElementVisitor<Object, Object>
     /**
      * The source name of an array type, as {@code java.lang.String[][]}.
      */
-    private static String arrayName(ClassElement array) {
+    static String arrayName(ClassElement array) {
         StringBuilder name = new StringBuilder();
         ClassElement component = array;
         int dimensions = 0;
@@ -425,7 +425,7 @@ public final class ProducerVisitor implements TypeElementVisitor<Object, Object>
      * The source name of an array type recorded by its binary name, {@code [Ljava.lang.String;}, or already in source
      * form.
      */
-    private static String sourceArrayName(String recorded) {
+    static String sourceArrayName(String recorded) {
         if (!recorded.startsWith("[")) {
             return recorded.replace('$', '.');
         }
