@@ -145,7 +145,7 @@ public final class ReflectivePortableExtensions implements PortableExtensions {
             problems);
 
         for (Bean<?> bean : beans) {
-            describe(bean, observers, problems);
+            describe(bean, observers, discovered, problems);
         }
 
         fire(observers, new PortableEvents.AfterBeans(contexts, context.getBean(ObserverRegistry.class),
@@ -255,12 +255,16 @@ public final class ReflectivePortableExtensions implements PortableExtensions {
      * Fires the events that describe one bean, in the order bean discovery has them (section 3.10.4.4).
      */
     @SuppressWarnings({"unchecked", "rawtypes"})
-    private static void describe(Bean<?> bean, List<Observer> observers, List<Throwable> problems) {
+    private static void describe(Bean<?> bean, List<Observer> observers,
+                                 Map<Class<?>, List<Annotation>> discovered, List<Throwable> problems) {
         Class<?> beanClass = bean.getBeanClass();
         AnnotationValue<CdiProducer> producer = producerOf(bean);
         if (producer == null) {
-            AnnotatedType<?> type = new ReflectiveAnnotatedType<>(beanClass);
-            fire(observers, new PortableEvents.InjectionTargetEvent<>(beanClass, problems),
+            // the class as the observers of ProcessAnnotatedType left it (section 11.5.6): what they added is read
+            // as the class's own by the events that follow
+            AnnotatedType<?> type = new ReflectiveAnnotatedType<>(beanClass,
+                discovered.getOrDefault(beanClass, List.of()));
+            fire(observers, new PortableEvents.InjectionTargetEvent<>(type, problems),
                 Argument.of(ProcessInjectionTarget.class, Argument.of(beanClass)), problems);
             fire(observers, new PortableEvents.BeanAttributesEvent(bean, type, problems),
                 Argument.of(ProcessBeanAttributes.class, Argument.of(beanClass)), problems);
