@@ -22,6 +22,7 @@ import io.micronaut.cdi.processor.Cdi;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.inject.ast.ClassElement;
 import io.micronaut.inject.ast.ConstructorElement;
+import io.micronaut.inject.ast.Element;
 import io.micronaut.inject.ast.ElementQuery;
 import io.micronaut.inject.ast.FieldElement;
 import io.micronaut.inject.ast.MethodElement;
@@ -118,6 +119,31 @@ public final class ProxyabilityVisitor implements TypeElementVisitor<Object, Obj
         // the scope annotations, which carry the proxying — is taken off, and why is remembered instead. The
         // bean stays a bean: it deploys, and every attempt at a contextual reference reads the reason and
         // throws the UnproxyableResolutionException of section 3.11
+        markUnproxyable(element, reason);
+    }
+
+    /**
+     * Checks a producer in a normal scope the way a class bean is checked: a product whose type a client proxy
+     * cannot extend is a bean that deploys, and every attempt at a contextual reference of it - an injection point the
+     * deployment validation reports, a lookup - is the {@code UnproxyableResolutionException} of section 3.11.
+     *
+     * @param producer The producer, its scope written
+     * @param produced The type it produces
+     */
+    static void checkProducer(Element producer, ClassElement produced) {
+        if (produced.isInterface() && !produced.isArray()) {
+            // a proxy implements an interface, whatever it declares
+            return;
+        }
+        String unproxyable = whyUnproxyable(produced, true);
+        if (unproxyable == null) {
+            return;
+        }
+        markUnproxyable(producer, "The product of " + producer.getName() + " cannot be proxied for its normal "
+            + "scope: " + unproxyable + " (section 3.11)");
+    }
+
+    private static void markUnproxyable(Element element, String reason) {
         for (String proxying : element.getAnnotationMetadata()
             .getAnnotationNamesByStereotype("io.micronaut.runtime.context.scope.ScopedProxy")) {
             element.removeAnnotation(proxying);

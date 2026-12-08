@@ -224,6 +224,11 @@ public final class ProducerVisitor implements TypeElementVisitor<Object, Object>
                 // of the product itself, written on the method, go before those the class is narrowed to
                 writeProducerTypes(producer, typesOfProduct(producer, method.getGenericReturnType()), element);
             }
+            if (producer.getAnnotationMetadata().getDeclaredMetadata()
+                .booleanValue(CdiScope.class, "normal").orElse(false)) {
+                // a product in a normal scope is reached through a client proxy of its type (section 3.11)
+                ProxyabilityVisitor.checkProducer(producer, producedType(producer));
+            }
             recordAttributes(producer, element, classAttributes, context);
             // section 3.2.2: a producer of a dependent instance may return null, and the null is what is
             // injected — the definition says so, so that resolution hands the null on instead of failing
