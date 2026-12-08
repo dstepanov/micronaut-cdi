@@ -117,6 +117,7 @@ import java.util.function.Supplier;
 public final class CdiBeanContainer implements ELAwareBeanManager, MicronautBeanContainer {
 
     private final BeanContext beanContext;
+    private final ExtensionContexts extensionContexts;
     private final RecordedTypeIndex typeIndex;
     private final CompiledAnnotationTypes types;
     private final QualifierOverlay overlay;
@@ -147,6 +148,7 @@ public final class CdiBeanContainer implements ELAwareBeanManager, MicronautBean
         this.typeIndex = typeIndex;
         this.types = types;
         this.overlay = overlay;
+        this.extensionContexts = extensionContexts;
         this.contexts = new CdiContexts(beanContext, requestScope, applicationScope, extensionContexts);
         // the container of a running application is what CDI.current() resolves to, and there is nothing else
         // for it to resolve through: the specification's own entry point is static. It is registered with the
@@ -1247,7 +1249,9 @@ public final class CdiBeanContainer implements ELAwareBeanManager, MicronautBean
 
     @Override
     public <T extends Extension> T getExtension(Class<T> extensionClass) {
-        throw belongsToFull("A portable extension");
+        // section 11.3.25: the instance of the extension the container runs, which is registered as the
+        // container starts (ExtensionContexts.registerExtension)
+        return extensionContexts.extension(extensionClass);
     }
 
     @Override
