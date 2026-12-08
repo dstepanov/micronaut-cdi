@@ -277,8 +277,9 @@ public final class ReflectivePortableExtensions implements PortableExtensions {
         Argument<?> produced = CdiBean.producedType(((CdiBean<?>) bean).definition());
         fire(observers, new PortableEvents.BeanAttributesEvent(bean, annotated, problems),
             Argument.of(ProcessBeanAttributes.class, produced), problems);
+        // section 11.5.11: the bean of a producer is a ProcessBean of the type it produces
         fire(observers, new PortableEvents.BeanEvent("ProcessBean", bean, annotated, problems),
-            Argument.of(ProcessBean.class, Argument.of(beanClass)), problems);
+            Argument.of(ProcessBean.class, produced), problems);
     }
 
     /**
