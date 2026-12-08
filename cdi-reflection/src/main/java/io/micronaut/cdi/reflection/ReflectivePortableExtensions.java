@@ -132,6 +132,14 @@ public final class ReflectivePortableExtensions implements PortableExtensions {
             for (Annotation added : event.added()) {
                 overlay.add(type.getName(), CdiQualifier.ofInstance(types, added));
             }
+            for (Annotation written : type.getDeclaredAnnotations()) {
+                // an annotation BeforeBeanDiscovery made a qualifier qualifies the class that was written with it,
+                // which was compiled before it was one (section 11.5.1)
+                String name = written.annotationType().getName();
+                if (Boolean.TRUE.equals(types.isQualifier(name)) && !compiledAsAQualifier(written)) {
+                    overlay.add(type.getName(), CdiQualifier.ofInstance(types, written));
+                }
+            }
         }
         // the beans are read again, with what was added
         List<Bean<?>> beans = applicationBeans(container, extensions);
@@ -249,6 +257,13 @@ public final class ReflectivePortableExtensions implements PortableExtensions {
             }
         }
         return types;
+    }
+
+    /**
+     * Whether the annotation type was a qualifier as the application compiled: meta-annotated {@code Qualifier}.
+     */
+    private static boolean compiledAsAQualifier(Annotation annotation) {
+        return annotation.annotationType().isAnnotationPresent(jakarta.inject.Qualifier.class);
     }
 
     /**
