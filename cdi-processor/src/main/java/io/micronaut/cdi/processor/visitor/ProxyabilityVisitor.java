@@ -67,6 +67,10 @@ public final class ProxyabilityVisitor implements TypeElementVisitor<Object, Obj
         if (element.isAbstract() || element.isInterface() || element.isEnum()) {
             return;
         }
+        // a class that is no bean (section 3.1.1) is not held to the rules of a normal scope it declares, or
+        // inherits: what would have it proxied is still taken off where the proxy cannot exist
+        boolean bean = !SpecificationBeans.isVetoed(element) && SpecificationBeans.hasABeanConstructor(element)
+            && !element.hasDeclaredAnnotation("jakarta.decorator.Decorator");
         if (element.hasDeclaredAnnotation("jakarta.interceptor.Interceptor")) {
             // an interceptor class is invoked, not proxied
             return;
@@ -77,7 +81,7 @@ public final class ProxyabilityVisitor implements TypeElementVisitor<Object, Obj
             return;
         }
         String reached = normalScoped ? "its normal scope" : "the interception of its methods";
-        if (normalScoped) {
+        if (normalScoped && bean) {
             for (FieldElement field
                 : element.getEnclosedElements(ElementQuery.ALL_FIELDS)) {
                 if (field.isPublic() && !field.isStatic()) {
@@ -95,6 +99,9 @@ public final class ProxyabilityVisitor implements TypeElementVisitor<Object, Obj
             return;
         }
         if (!normalScoped) {
+            if (!bean) {
+                return;
+            }
             // an intercepted bean that cannot be proxied cannot be intercepted at all, which is the
             // deployment problem the message names
             context.fail("The bean " + element.getName() + " cannot be proxied for " + reached
