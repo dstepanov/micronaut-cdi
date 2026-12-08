@@ -760,7 +760,8 @@ public final class CdiBeanContainer implements ELAwareBeanManager, MicronautBean
 
     private void named(String name, io.micronaut.context.Qualifier<Object> carrying, Set<Bean<?>> beans) {
         for (BeanDefinition<Object> definition : beanContext.getBeanDefinitions(carrying)) {
-            if (name.equals(CdiBean.nameOf(definition)) && CdiBeanQualifier.isBean(definition)) {
+            // section 11.3.2: the beans of the name that are available for injection, which no interceptor is
+            if (name.equals(CdiBean.nameOf(definition)) && CdiBeanQualifier.isInjectable(definition)) {
                 beans.add(beanOf(definition));
             }
         }
