@@ -15,6 +15,7 @@
  */
 package org.example.cdi.extension;
 
+import io.micronaut.cdi.internal.runtime.CdiBeanContainer;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import jakarta.enterprise.inject.se.SeContainer;
@@ -28,6 +29,8 @@ import jakarta.enterprise.util.AnnotationLiteral;
 import jakarta.inject.Named;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * A name an observer of {@code ProcessAnnotatedType} gave a class by adding {@code Named} is the name of its bean
@@ -53,6 +56,31 @@ class AddedNameTest {
             assertEquals(1, manager.getBeans("renamedPlain").size());
             assertEquals("renamedPlain",
                 manager.resolve(manager.getBeans(Plain.class, Any.Literal.INSTANCE)).getName());
+        }
+    }
+
+    @ApplicationScoped
+    public static class Dotted {
+    }
+
+    public static class DottedNaming implements Extension {
+        void name(@Observes ProcessAnnotatedType<Dotted> event) {
+            event.configureAnnotatedType().add(NamedLiteral.of("added.dotted"));
+        }
+    }
+
+    /**
+     * The part of an added name before a period is a namespace of the expression language, as the part of a name the
+     * class was compiled with is: the names portable extensions added were left out of the question.
+     */
+    @Test
+    void theAddedNameMakesANamespace() {
+        try (SeContainer container = SeContainerInitializer.newInstance().disableDiscovery()
+            .addBeanClasses(Dotted.class).addExtensions(new DottedNaming()).initialize()) {
+            CdiBeanContainer manager = (CdiBeanContainer) container.getBeanManager();
+            assertEquals(1, manager.getBeans("added.dotted").size());
+            assertTrue(manager.isNamespace("added"));
+            assertFalse(manager.isNamespace("added.dotted"));
         }
     }
 

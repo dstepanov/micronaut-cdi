@@ -415,16 +415,29 @@ public class CdiBean<T> implements Bean<T> {
     static @Nullable String nameOf(BeanDefinition<?> definition) {
         // the stereotype-given name first: where one was recorded, the jakarta annotation beside it is only
         // the default Micronaut materialized, spelled by Micronaut's rules rather than the specification's
-        AnnotationMetadata metadata = definition.getAnnotationMetadata();
-        return metadata.stringValue(CdiName.class)
+        AnnotationMetadata metadata = ownMetadataOf(definition);
+        String recorded = metadata.stringValue(CdiName.class)
             .or(() -> metadata.stringValue(Named.class))
             .orElse(null);
+        // an empty one records a producer that has no name, where Micronaut materialized the default name of the
+        // member from a stereotype its class declares
+        return recorded == null || recorded.isEmpty() ? null : recorded;
+    }
+
+    /**
+     * The metadata of what the bean of a definition declares itself: for a producer, the metadata of the member
+     * alone, since the metadata of a member carries what its class declares as well, and the name and the
+     * stereotypes of the class are the class bean's (sections 2.6 and 2.7).
+     */
+    private static AnnotationMetadata ownMetadataOf(BeanDefinition<?> definition) {
+        AnnotationMetadata metadata = definition.getAnnotationMetadata();
+        return metadata.hasAnnotation(CdiProducer.class) ? metadata.getDeclaredMetadata() : metadata;
     }
 
     @Override
     public Set<Class<? extends Annotation>> getStereotypes() {
         Set<Class<? extends Annotation>> stereotypes = new LinkedHashSet<>();
-        for (String name : definition.getAnnotationMetadata()
+        for (String name : ownMetadataOf(definition)
             .getAnnotationNamesByStereotype(Stereotype.class)) {
             Class<? extends Annotation> stereotype = annotationNamed(definition.getAnnotationMetadata(), name);
             if (stereotype != null) {

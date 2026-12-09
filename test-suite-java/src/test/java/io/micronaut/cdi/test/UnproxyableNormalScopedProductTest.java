@@ -16,11 +16,16 @@
 package io.micronaut.cdi.test;
 
 import io.micronaut.context.ApplicationContext;
+import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Instance;
 import jakarta.enterprise.inject.UnproxyableResolutionException;
+import jakarta.enterprise.inject.spi.Bean;
 import jakarta.enterprise.inject.spi.BeanManager;
 import org.junit.jupiter.api.Test;
 
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
@@ -79,5 +84,61 @@ class UnproxyableNormalScopedProductTest {
                 }
             }
             """, "cannot be proxied");
+    }
+
+    /**
+     * A normal scope carried by a stereotype is taken off an unproxyable bean the way one written on it is, and the
+     * rest of what the stereotype carries stays: the stereotype itself, and the name it defaults. The whole
+     * stereotype was taken off a producer, and the class was refused as it compiled.
+     */
+    @Test
+    void anUnproxyableBeanKeepsTheStereotypeThatCarriesItsNormalScope() throws Exception {
+        try (ApplicationContext context = InMemoryDeployment.start("valid.Consumer", """
+            package valid;
+
+            import java.lang.annotation.ElementType;
+            import java.lang.annotation.Retention;
+            import java.lang.annotation.RetentionPolicy;
+            import java.lang.annotation.Target;
+
+            @jakarta.enterprise.inject.Stereotype
+            @jakarta.inject.Named
+            @jakarta.enterprise.context.ApplicationScoped
+            @Retention(RetentionPolicy.RUNTIME)
+            @Target({ElementType.TYPE, ElementType.METHOD, ElementType.FIELD})
+            @interface Model {
+            }
+
+            @jakarta.enterprise.context.Dependent
+            public class Consumer {
+
+                public static final class Fixed {
+                }
+
+                @Model
+                public static final class Sealed {
+                }
+
+                @jakarta.enterprise.inject.Produces
+                @Model
+                Fixed fixed() {
+                    return new Fixed();
+                }
+            }
+            """)) {
+            BeanManager manager = context.getBean(BeanManager.class);
+            Class<?> model = context.getClassLoader().loadClass("valid.Model");
+            Bean<?> fixed = manager.getBeans("fixed").iterator().next();
+            assertEquals(Set.of(model), fixed.getStereotypes());
+            assertEquals(ApplicationScoped.class, fixed.getScope());
+            Bean<?> sealed = manager.getBeans("sealed").iterator().next();
+            assertEquals(Set.of(model), sealed.getStereotypes());
+            assertEquals(ApplicationScoped.class, sealed.getScope());
+            Instance<Object> instance = manager.createInstance();
+            assertThrows(UnproxyableResolutionException.class,
+                () -> instance.select(context.getClassLoader().loadClass("valid.Consumer$Fixed")).get());
+            assertThrows(UnproxyableResolutionException.class,
+                () -> instance.select(context.getClassLoader().loadClass("valid.Consumer$Sealed")).get());
+        }
     }
 }

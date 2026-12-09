@@ -760,7 +760,34 @@ public final class CdiBeanContainer implements ELAwareBeanManager, MicronautBean
     public boolean isNamespace(String prefix) {
         String dotted = prefix + '.';
         return hasNameUnder(dotted, Qualifiers.byStereotype(CdiName.class))
-            || hasNameUnder(dotted, Qualifiers.byStereotype(AnnotationUtil.NAMED));
+            || hasNameUnder(dotted, Qualifiers.byStereotype(AnnotationUtil.NAMED))
+            || hasAddedNameUnder(dotted);
+    }
+
+    /**
+     * Whether a name a portable extension gave a class by adding {@code Named} is under the namespace, which the
+     * definitions of the class do not record: the beans of those classes are described and asked, as
+     * {@link #getBeans(String)} asks them.
+     */
+    private boolean hasAddedNameUnder(String dotted) {
+        if (overlay.isEmpty()) {
+            return false;
+        }
+        Set<String> classesNamed = overlay.classesNamed();
+        if (classesNamed.isEmpty()) {
+            return false;
+        }
+        for (BeanDefinition<?> definition : beanContext.getAllBeanDefinitions()) {
+            Class<?> type = definition instanceof ProxyBeanDefinition<?> proxy ? proxy.getTargetType()
+                : definition.getBeanType();
+            if (classesNamed.contains(type.getName()) && CdiBeanQualifier.isInjectable(definition)) {
+                String name = beanOf(definition).getName();
+                if (name != null && name.length() > dotted.length() && name.startsWith(dotted)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private boolean hasNameUnder(String dotted, io.micronaut.context.Qualifier<Object> carrying) {

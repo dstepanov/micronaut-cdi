@@ -83,4 +83,54 @@ class ProducerStereotypeTest {
                 "qualifiers: " + bean.getQualifiers());
         }
     }
+
+    /**
+     * A producer does not take the name or the stereotypes of the class that declares it: the metadata of a member
+     * carries what its class declares as well, and a {@code Named} carried by the stereotype of the class names the
+     * class bean alone (sections 2.6 and 2.7). The producers had the default name of the class, which made the
+     * deployment fail with an ambiguous name.
+     */
+    @Test
+    void aProducerDoesNotTakeTheNameOrStereotypesOfItsClass() {
+        try (ApplicationContext context = InMemoryDeployment.start("producerstereotype.Owner", """
+            package producerstereotype;
+
+            import jakarta.enterprise.inject.Produces;
+            import java.lang.annotation.ElementType;
+            import java.lang.annotation.Retention;
+            import java.lang.annotation.RetentionPolicy;
+            import java.lang.annotation.Target;
+
+            @jakarta.enterprise.inject.Stereotype
+            @jakarta.inject.Named
+            @jakarta.enterprise.context.RequestScoped
+            @Retention(RetentionPolicy.RUNTIME)
+            @Target({ElementType.TYPE, ElementType.METHOD, ElementType.FIELD})
+            @interface Model {
+            }
+
+            @Model
+            public class Owner {
+                @Produces
+                Short number() {
+                    return 1;
+                }
+
+                @Produces
+                Byte field = 1;
+            }
+            """)) {
+            BeanManager manager = context.getBean(BeanManager.class);
+            Bean<?> number = manager.getBeans(Short.class).iterator().next();
+            assertNull(number.getName());
+            assertEquals(Set.of(), number.getStereotypes());
+            assertTrue(number.getQualifiers().stream().noneMatch(q -> q.annotationType() == Named.class),
+                "qualifiers: " + number.getQualifiers());
+            Bean<?> field = manager.getBeans(Byte.class).iterator().next();
+            assertNull(field.getName());
+            assertEquals(Set.of(), field.getStereotypes());
+            Bean<?> owner = manager.getBeans("owner").iterator().next();
+            assertEquals("producerstereotype.Owner", owner.getBeanClass().getName());
+        }
+    }
 }

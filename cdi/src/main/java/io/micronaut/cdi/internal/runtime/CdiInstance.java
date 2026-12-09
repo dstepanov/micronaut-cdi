@@ -555,8 +555,10 @@ public final class CdiInstance<T> implements MicronautInstance<T>, AutoCloseable
             this.dependents = dependents;
         }
 
+        // get() and destroy() are synchronized: a handle may be shared between threads, and two of them obtaining
+        // the reference at once would each create a dependent instance, the handle keeping only the one written last
         @Override
-        public @Nullable T get() {
+        public synchronized @Nullable T get() {
             if (destroyed) {
                 throw new IllegalStateException("The handle on " + definition + " has been destroyed");
             }
@@ -588,7 +590,7 @@ public final class CdiInstance<T> implements MicronautInstance<T>, AutoCloseable
         }
 
         @Override
-        public void destroy() {
+        public synchronized void destroy() {
             if (!obtained) {
                 // destroying a handle whose reference was never obtained is a no-op, the specification says —
                 // and a no-op leaves the handle as it was, so a later get() still resolves lazily

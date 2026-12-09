@@ -76,6 +76,10 @@ public final class ObserverVisitor implements TypeElementVisitor<Object, Object>
 
     @Override
     public void visitClass(ClassElement element, VisitorContext context) {
+        if (SpecificationBeans.isVetoed(element)) {
+            // a vetoed class is no bean, and declares no observer method (section 2.12.2)
+            return;
+        }
         if (SpecificationBeans.declaresNoManagedBean(element)) {
             // no managed bean, so its observer methods are none
             return;
