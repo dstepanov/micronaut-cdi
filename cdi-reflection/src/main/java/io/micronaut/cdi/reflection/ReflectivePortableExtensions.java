@@ -51,14 +51,24 @@ import jakarta.enterprise.inject.spi.AnnotatedType;
 import jakarta.enterprise.inject.spi.Bean;
 import jakarta.enterprise.inject.spi.BeanContainer;
 import jakarta.enterprise.inject.spi.BeforeBeanDiscovery;
+import jakarta.enterprise.inject.spi.BeforeShutdown;
 import jakarta.enterprise.inject.spi.DefinitionException;
 import jakarta.enterprise.inject.spi.DeploymentException;
 import jakarta.enterprise.inject.spi.Extension;
 import jakarta.enterprise.inject.spi.ProcessAnnotatedType;
 import jakarta.enterprise.inject.spi.ProcessBean;
 import jakarta.enterprise.inject.spi.ProcessBeanAttributes;
+import jakarta.enterprise.inject.spi.ProcessInjectionPoint;
 import jakarta.enterprise.inject.spi.ProcessInjectionTarget;
 import jakarta.enterprise.inject.spi.ProcessManagedBean;
+import jakarta.enterprise.inject.spi.ProcessObserverMethod;
+import jakarta.enterprise.inject.spi.ProcessProducer;
+import jakarta.enterprise.inject.spi.ProcessProducerField;
+import jakarta.enterprise.inject.spi.ProcessProducerMethod;
+import jakarta.enterprise.inject.spi.ProcessSessionBean;
+import jakarta.enterprise.inject.spi.ProcessSyntheticAnnotatedType;
+import jakarta.enterprise.inject.spi.ProcessSyntheticBean;
+import jakarta.enterprise.inject.spi.ProcessSyntheticObserverMethod;
 import jakarta.enterprise.inject.spi.WithAnnotations;
 import jakarta.inject.Singleton;
 import jakarta.interceptor.Interceptor;
@@ -375,6 +385,17 @@ public final class ReflectivePortableExtensions implements PortableExtensions {
 
         private static final int DEFAULT_PRIORITY = Interceptor.Priority.APPLICATION + 500;
 
+        /**
+         * The container lifecycle events of section 11.5.
+         */
+        private static final List<Class<?>> CONTAINER_LIFECYCLE_EVENTS = List.of(
+            BeforeBeanDiscovery.class, AfterTypeDiscovery.class, AfterBeanDiscovery.class,
+            AfterDeploymentValidation.class, BeforeShutdown.class, ProcessAnnotatedType.class,
+            ProcessSyntheticAnnotatedType.class, ProcessInjectionPoint.class, ProcessInjectionTarget.class,
+            ProcessBeanAttributes.class, ProcessBean.class, ProcessManagedBean.class, ProcessSessionBean.class,
+            ProcessProducerMethod.class, ProcessProducerField.class, ProcessSyntheticBean.class,
+            ProcessProducer.class, ProcessObserverMethod.class, ProcessSyntheticObserverMethod.class);
+
         static List<Observer> of(Extension extension, CdiBeanContainer container) {
             List<Observer> found = new ArrayList<>();
             // the methods of the classes below the one being read, which override what it declares
@@ -391,7 +412,7 @@ public final class ReflectivePortableExtensions implements PortableExtensions {
                     Annotation[][] annotations = method.getParameterAnnotations();
                     for (int i = 0; i < annotations.length; i++) {
                         if (has(annotations[i], jakarta.enterprise.event.ObservesAsync.class)
-                            && isLifecycleEvent(method.getParameterTypes()[i])) {
+                            && isContainerLifecycleEvent(method.getParameterTypes()[i])) {
                             // section 11.5: a container lifecycle event is observed synchronously, and an
                             // asynchronous observer of one is a definition error rather than one never notified
                             throw new DefinitionException("The observer method " + method + " of the extension "
@@ -480,6 +501,19 @@ public final class ReflectivePortableExtensions implements PortableExtensions {
                 || type == ProcessBeanAttributes.class || type == ProcessBean.class
                 || type == ProcessManagedBean.class || type == AfterBeanDiscovery.class
                 || type == AfterDeploymentValidation.class;
+        }
+
+        /**
+         * Whether the type is one of the container lifecycle events of section 11.5, or a subtype of one: all of
+         * them, and not only those a compile-time container fires to a portable extension.
+         */
+        private static boolean isContainerLifecycleEvent(Class<?> type) {
+            for (Class<?> event : CONTAINER_LIFECYCLE_EVENTS) {
+                if (event.isAssignableFrom(type)) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         private static void requireNothingButTheContainer(Method method, int eventIndex) {

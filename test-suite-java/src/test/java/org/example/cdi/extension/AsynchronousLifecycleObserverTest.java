@@ -19,9 +19,17 @@ import jakarta.enterprise.context.Dependent;
 import jakarta.enterprise.event.ObservesAsync;
 import jakarta.enterprise.inject.se.SeContainerInitializer;
 import jakarta.enterprise.inject.spi.AfterBeanDiscovery;
+import jakarta.enterprise.inject.spi.BeforeShutdown;
 import jakarta.enterprise.inject.spi.DefinitionException;
 import jakarta.enterprise.inject.spi.Extension;
+import jakarta.enterprise.inject.spi.ProcessInjectionPoint;
+import jakarta.enterprise.inject.spi.ProcessObserverMethod;
+import jakarta.enterprise.inject.spi.ProcessProducer;
+import jakarta.enterprise.inject.spi.ProcessProducerMethod;
+import jakarta.enterprise.inject.spi.ProcessSyntheticBean;
 import org.junit.jupiter.api.Test;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -40,9 +48,57 @@ class AsynchronousLifecycleObserverTest {
         }
     }
 
+    public static class AsynchronousShutdown implements Extension {
+        void seen(@ObservesAsync BeforeShutdown event) {
+        }
+    }
+
+    public static class AsynchronousProducerMethod implements Extension {
+        void seen(@ObservesAsync ProcessProducerMethod<?, ?> event) {
+        }
+    }
+
+    public static class AsynchronousSyntheticBean implements Extension {
+        void seen(@ObservesAsync ProcessSyntheticBean<?> event) {
+        }
+    }
+
+    public static class AsynchronousObserverMethod implements Extension {
+        void seen(@ObservesAsync ProcessObserverMethod<?, ?> event) {
+        }
+    }
+
+    public static class AsynchronousInjectionPoint implements Extension {
+        void seen(@ObservesAsync ProcessInjectionPoint<?, ?> event) {
+        }
+    }
+
+    public static class AsynchronousProducer implements Extension {
+        void seen(@ObservesAsync ProcessProducer<?, ?> event) {
+        }
+    }
+
     @Test
     void anAsynchronousObserverOfALifecycleEventIsADefinitionError() {
+        assertDefinitionError(new Asynchronous());
+    }
+
+    /**
+     * Every container lifecycle event of section 11.5, and not only those a compile-time container fires to a
+     * portable extension: an asynchronous observer of {@code BeforeShutdown} is as much a definition error.
+     */
+    @Test
+    void anAsynchronousObserverOfAnyContainerLifecycleEventIsADefinitionError() {
+        for (Extension extension : List.of(new AsynchronousShutdown(), new AsynchronousProducerMethod(),
+            new AsynchronousSyntheticBean(), new AsynchronousObserverMethod(), new AsynchronousInjectionPoint(),
+            new AsynchronousProducer())) {
+            assertDefinitionError(extension);
+        }
+    }
+
+    private static void assertDefinitionError(Extension extension) {
         assertThrows(DefinitionException.class, () -> SeContainerInitializer.newInstance().disableDiscovery()
-            .addBeanClasses(Plain.class).addExtensions(new Asynchronous()).initialize().close());
+            .addBeanClasses(Plain.class).addExtensions(extension).initialize().close(),
+            extension.getClass().getSimpleName());
     }
 }
