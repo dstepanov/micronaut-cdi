@@ -208,7 +208,8 @@ public final class CdiScopeVisitor implements TypeElementVisitor<Object, Object>
                 continue;
             }
             for (String name : declaration.getDeclaredAnnotationNames()) {
-                if (Cdi.isScope(name)) {
+                // a scope the application declares is a default scope as much as one of the specification's
+                if (isWrittenScope(name, context)) {
                     scopes.add(name);
                 }
             }
