@@ -858,8 +858,8 @@ fired before `@Initialized(ApplicationScoped.class)` and `Startup`, in the order
 `ProcessBean` - a `ProcessManagedBean` for a managed bean - which read the class with what the observers of
 `ProcessAnnotatedType` added; `AfterBeanDiscovery`; and `AfterDeploymentValidation`. The observers of an event are
 notified in the order of the `@Priority` of their event parameter, and an observer may take the `BeanManager` beside
-the event; an extension that observes a lifecycle event with `@ObservesAsync` is a definition error. An extension is
-a bean: one instance, with the default qualifier, which `BeanManager.getExtension` returns.
+the event; an extension that observes any container lifecycle event with `@ObservesAsync` is a definition error.
+An extension is a bean: one instance, with the default qualifier, which `BeanManager.getExtension` returns.
 
 What an extension can do:
 
@@ -901,7 +901,7 @@ to be used while the event is notified, and is refused afterwards like the event
 
 Not fired: `ProcessInjectionPoint`, `ProcessProducer`, `ProcessObserverMethod`, `ProcessProducerMethod`,
 `ProcessProducerField`, `ProcessSyntheticBean`, `ProcessSyntheticAnnotatedType` and `BeforeShutdown`; a produced
-bean is described by `ProcessBeanAttributes` and a plain `ProcessBean` of the type it produces, and
+bean is described by `ProcessBeanAttributes` and a plain `ProcessBean` of the class declaring the producer, and
 `getAnnotated()` of a producer method is not described. An extension with an observer of any other event - an
 event of the application among them - is refused as the bootstrap starts, rather than left waiting for it. The
 beans Micronaut and this container bring of their own are not described: the beans of classes compiled without the
