@@ -91,6 +91,10 @@ public final class InjectionPointRulesVisitor implements TypeElementVisitor<Obje
             // recording the unresolved form here would shadow that resolution
             return;
         }
+        if (SpecificationBeans.isVetoed(element)) {
+            // a vetoed class is no bean, and has no injection points to be held to the rules of (section 2.12.2)
+            return;
+        }
         if (!SpecificationBeans.isBeanOfTheSpecification(element)) {
             // a plain Micronaut class compiled alongside keeps Micronaut's rules: a named parameter without a
             // value, a qualified field without Inject, which Micronaut injects
