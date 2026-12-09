@@ -38,6 +38,8 @@ import io.micronaut.core.reflect.ReflectionUtils;
 import io.micronaut.core.reflect.exception.InstantiationException;
 import io.micronaut.core.reflect.exception.InvocationException;
 import io.micronaut.core.type.Argument;
+import io.micronaut.inject.BeanDefinition;
+import io.micronaut.inject.qualifiers.Qualifiers;
 import jakarta.annotation.Priority;
 import jakarta.enterprise.event.Observes;
 import jakarta.enterprise.inject.Any;
@@ -49,14 +51,24 @@ import jakarta.enterprise.inject.spi.AnnotatedType;
 import jakarta.enterprise.inject.spi.Bean;
 import jakarta.enterprise.inject.spi.BeanContainer;
 import jakarta.enterprise.inject.spi.BeforeBeanDiscovery;
+import jakarta.enterprise.inject.spi.BeforeShutdown;
 import jakarta.enterprise.inject.spi.DefinitionException;
 import jakarta.enterprise.inject.spi.DeploymentException;
 import jakarta.enterprise.inject.spi.Extension;
 import jakarta.enterprise.inject.spi.ProcessAnnotatedType;
 import jakarta.enterprise.inject.spi.ProcessBean;
 import jakarta.enterprise.inject.spi.ProcessBeanAttributes;
+import jakarta.enterprise.inject.spi.ProcessInjectionPoint;
 import jakarta.enterprise.inject.spi.ProcessInjectionTarget;
 import jakarta.enterprise.inject.spi.ProcessManagedBean;
+import jakarta.enterprise.inject.spi.ProcessObserverMethod;
+import jakarta.enterprise.inject.spi.ProcessProducer;
+import jakarta.enterprise.inject.spi.ProcessProducerField;
+import jakarta.enterprise.inject.spi.ProcessProducerMethod;
+import jakarta.enterprise.inject.spi.ProcessSessionBean;
+import jakarta.enterprise.inject.spi.ProcessSyntheticAnnotatedType;
+import jakarta.enterprise.inject.spi.ProcessSyntheticBean;
+import jakarta.enterprise.inject.spi.ProcessSyntheticObserverMethod;
 import jakarta.enterprise.inject.spi.WithAnnotations;
 import jakarta.inject.Singleton;
 import jakarta.interceptor.Interceptor;
@@ -120,12 +132,23 @@ public final class ReflectivePortableExtensions implements PortableExtensions {
         // the classes that were discovered, each with what the observers added to it, which AfterBeanDiscovery
         // describes and no other
         Map<Class<?>, List<Annotation>> discovered = new LinkedHashMap<>();
-        for (Class<?> type : beanClassesOf(applicationBeans(container, extensions))) {
+        Set<Class<?>> discoveredTypes = beanClassesOf(applicationBeans(container, extensions));
+        // an interceptor is a type the container discovers as well, though it is never injected (section 11.5.6)
+        discoveredTypes.addAll(interceptorClassesOf(container));
+        for (Class<?> type : discoveredTypes) {
             PortableEvents.AnnotatedTypeEvent<?> event = new PortableEvents.AnnotatedTypeEvent<>(type, types);
             fire(observers, event, Argument.of(ProcessAnnotatedType.class, Argument.of(type)), problems);
             discovered.put(type, List.copyOf(event.added()));
             for (Annotation added : event.added()) {
                 overlay.add(type.getName(), CdiQualifier.ofInstance(types, added));
+            }
+            for (Annotation written : type.getDeclaredAnnotations()) {
+                // an annotation BeforeBeanDiscovery made a qualifier qualifies the class that was written with it,
+                // which was compiled before it was one (section 11.5.1)
+                String name = written.annotationType().getName();
+                if (Boolean.TRUE.equals(types.isQualifier(name)) && !compiledAsAQualifier(written)) {
+                    overlay.add(type.getName(), CdiQualifier.ofInstance(types, written));
+                }
             }
         }
         // the beans are read again, with what was added
@@ -145,7 +168,7 @@ public final class ReflectivePortableExtensions implements PortableExtensions {
             problems);
 
         for (Bean<?> bean : beans) {
-            describe(bean, observers, problems);
+            describe(bean, observers, discovered, problems);
         }
 
         fire(observers, new PortableEvents.AfterBeans(contexts, context.getBean(ObserverRegistry.class),
@@ -246,6 +269,27 @@ public final class ReflectivePortableExtensions implements PortableExtensions {
         return types;
     }
 
+    /**
+     * Whether the annotation type was a qualifier as the application compiled: meta-annotated {@code Qualifier}.
+     */
+    private static boolean compiledAsAQualifier(Annotation annotation) {
+        return annotation.annotationType().isAnnotationPresent(jakarta.inject.Qualifier.class);
+    }
+
+    /**
+     * The classes of the interceptors of the application.
+     */
+    private static Set<Class<?>> interceptorClassesOf(CdiBeanContainer container) {
+        Set<Class<?>> types = new LinkedHashSet<>();
+        for (BeanDefinition<Object> definition : container.beanContext().getBeanDefinitions(
+            Qualifiers.byStereotype(Interceptor.class))) {
+            if (!definition.isAbstract() && !ExtensionComponents.isInfrastructure(definition)) {
+                types.add(definition.getBeanType());
+            }
+        }
+        return types;
+    }
+
     private static @Nullable AnnotationValue<CdiProducer> producerOf(Bean<?> bean) {
         return bean instanceof CdiBean<?> compiled
             ? compiled.definition().getAnnotationMetadata().getAnnotation(CdiProducer.class) : null;
@@ -255,12 +299,16 @@ public final class ReflectivePortableExtensions implements PortableExtensions {
      * Fires the events that describe one bean, in the order bean discovery has them (section 3.10.4.4).
      */
     @SuppressWarnings({"unchecked", "rawtypes"})
-    private static void describe(Bean<?> bean, List<Observer> observers, List<Throwable> problems) {
+    private static void describe(Bean<?> bean, List<Observer> observers,
+                                 Map<Class<?>, List<Annotation>> discovered, List<Throwable> problems) {
         Class<?> beanClass = bean.getBeanClass();
         AnnotationValue<CdiProducer> producer = producerOf(bean);
         if (producer == null) {
-            AnnotatedType<?> type = new ReflectiveAnnotatedType<>(beanClass);
-            fire(observers, new PortableEvents.InjectionTargetEvent<>(beanClass, problems),
+            // the class as the observers of ProcessAnnotatedType left it (section 11.5.6): what they added is read
+            // as the class's own by the events that follow
+            AnnotatedType<?> type = new ReflectiveAnnotatedType<>(beanClass,
+                discovered.getOrDefault(beanClass, List.of()));
+            fire(observers, new PortableEvents.InjectionTargetEvent<>(type, problems),
                 Argument.of(ProcessInjectionTarget.class, Argument.of(beanClass)), problems);
             fire(observers, new PortableEvents.BeanAttributesEvent(bean, type, problems),
                 Argument.of(ProcessBeanAttributes.class, Argument.of(beanClass)), problems);
@@ -337,6 +385,17 @@ public final class ReflectivePortableExtensions implements PortableExtensions {
 
         private static final int DEFAULT_PRIORITY = Interceptor.Priority.APPLICATION + 500;
 
+        /**
+         * The container lifecycle events of section 11.5.
+         */
+        private static final List<Class<?>> CONTAINER_LIFECYCLE_EVENTS = List.of(
+            BeforeBeanDiscovery.class, AfterTypeDiscovery.class, AfterBeanDiscovery.class,
+            AfterDeploymentValidation.class, BeforeShutdown.class, ProcessAnnotatedType.class,
+            ProcessSyntheticAnnotatedType.class, ProcessInjectionPoint.class, ProcessInjectionTarget.class,
+            ProcessBeanAttributes.class, ProcessBean.class, ProcessManagedBean.class, ProcessSessionBean.class,
+            ProcessProducerMethod.class, ProcessProducerField.class, ProcessSyntheticBean.class,
+            ProcessProducer.class, ProcessObserverMethod.class, ProcessSyntheticObserverMethod.class);
+
         static List<Observer> of(Extension extension, CdiBeanContainer container) {
             List<Observer> found = new ArrayList<>();
             // the methods of the classes below the one being read, which override what it declares
@@ -352,6 +411,14 @@ public final class ReflectivePortableExtensions implements PortableExtensions {
                     }
                     Annotation[][] annotations = method.getParameterAnnotations();
                     for (int i = 0; i < annotations.length; i++) {
+                        if (has(annotations[i], jakarta.enterprise.event.ObservesAsync.class)
+                            && isContainerLifecycleEvent(method.getParameterTypes()[i])) {
+                            // section 11.5: a container lifecycle event is observed synchronously, and an
+                            // asynchronous observer of one is a definition error rather than one never notified
+                            throw new DefinitionException("The observer method " + method + " of the extension "
+                                + "observes the container lifecycle event "
+                                + method.getParameterTypes()[i].getName() + " asynchronously (section 11.5)");
+                        }
                         if (!has(annotations[i], Observes.class)) {
                             continue;
                         }
@@ -434,6 +501,19 @@ public final class ReflectivePortableExtensions implements PortableExtensions {
                 || type == ProcessBeanAttributes.class || type == ProcessBean.class
                 || type == ProcessManagedBean.class || type == AfterBeanDiscovery.class
                 || type == AfterDeploymentValidation.class;
+        }
+
+        /**
+         * Whether the type is one of the container lifecycle events of section 11.5, or a subtype of one: all of
+         * them, and not only those a compile-time container fires to a portable extension.
+         */
+        private static boolean isContainerLifecycleEvent(Class<?> type) {
+            for (Class<?> event : CONTAINER_LIFECYCLE_EVENTS) {
+                if (event.isAssignableFrom(type)) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         private static void requireNothingButTheContainer(Method method, int eventIndex) {
