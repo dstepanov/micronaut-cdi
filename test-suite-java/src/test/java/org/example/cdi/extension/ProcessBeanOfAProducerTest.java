@@ -25,12 +25,15 @@ import jakarta.enterprise.inject.Produces;
 import jakarta.enterprise.inject.spi.ProcessBean;
 
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 /**
- * The bean of a producer is told about as a {@code ProcessBean} of the type it produces (section 11.5.11), not of
- * the class that declares the producer.
+ * The bean of a producer is told about as a {@code ProcessBean} of the class that declares the producer, not of the
+ * type it produces: {@code ProcessProducerMethod<T, X>} extends {@code ProcessBean<X>} where {@code X} is the declaring
+ * bean class (section 11.5.11, CDI TCK {@code ProcessBeanTest.testProcessProducerMethodEvent}).
  */
 class ProcessBeanOfAProducerTest {
 
@@ -46,19 +49,27 @@ class ProcessBeanOfAProducerTest {
     }
 
     public static class Watching implements Extension {
-        final AtomicBoolean producerSeen = new AtomicBoolean();
+        final AtomicBoolean productSeen = new AtomicBoolean();
+        final AtomicInteger producersOfTheFactory = new AtomicInteger();
 
-        void produced(@Observes ProcessBean<Thing> event) {
-            producerSeen.set(true);
+        void ofTheProduct(@Observes ProcessBean<Thing> event) {
+            productSeen.set(true);
+        }
+
+        void ofTheFactory(@Observes ProcessBean<ThingFactory> event) {
+            if (event.getBean().getTypes().contains(Thing.class)) {
+                producersOfTheFactory.incrementAndGet();
+            }
         }
     }
 
     @Test
-    void theBeanOfAProducerIsAProcessBeanOfItsProduct() {
+    void theBeanOfAProducerIsAProcessBeanOfTheClassDeclaringIt() {
         Watching watching = new Watching();
         try (SeContainer container = SeContainerInitializer.newInstance().disableDiscovery()
             .addBeanClasses(ThingFactory.class).addExtensions(watching).initialize()) {
-            assertTrue(watching.producerSeen.get());
+            assertEquals(1, watching.producersOfTheFactory.get());
+            assertFalse(watching.productSeen.get());
         }
     }
 }
