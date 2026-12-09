@@ -42,6 +42,7 @@ import org.jspecify.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -311,6 +312,22 @@ final class SynthesisPhase {
         }
         if (!bean.parameters().isEmpty()) {
             record.member("params", bean.parameters().toArray(new AnnotationValue<?>[0]));
+        }
+        if (bean.scope() == null) {
+            // section 2.7.1.1: stereotypes declaring different default scopes are a definition error unless the
+            // bean has a scope of its own, which for a synthetic bean is the one the extension set
+            Set<String> stereotypeScopes = new LinkedHashSet<>();
+            for (ClassElement stereotype : bean.stereotypes()) {
+                ClassElement carried = scopeCarriedBy(stereotype);
+                if (carried != null) {
+                    stereotypeScopes.add(carried.getName());
+                }
+            }
+            if (stereotypeScopes.size() > 1) {
+                context.fail("The synthetic bean " + bean.implementation().getName() + " carries stereotypes naming "
+                    + "different default scopes " + stereotypeScopes + " and has no scope of its own to settle it "
+                    + "(section 2.7.1.1)", bean.creator());
+            }
         }
         boolean reserve = isReserve(bean);
         if (reserve && isAlternative(bean)) {
