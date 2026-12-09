@@ -144,10 +144,9 @@ public final class ProxyabilityVisitor implements TypeElementVisitor<Object, Obj
     }
 
     private static void markUnproxyable(Element element, String reason) {
-        for (String proxying : element.getAnnotationMetadata()
-            .getAnnotationNamesByStereotype("io.micronaut.runtime.context.scope.ScopedProxy")) {
-            element.removeAnnotation(proxying);
-        }
+        // the proxying and what it brings are taken off, and nothing else: a stereotype carrying the normal scope
+        // carries the name, the alternative or the interceptor bindings of the bean as well, which stay
+        CdiScopeVisitor.takeOffTheNormalScopeItOverrides(element);
         element.removeAnnotation(Cdi.REQUEST_SCOPED);
         element.removeAnnotation(Cdi.APPLICATION_SCOPED);
         element.removeAnnotation(CdiRequestScope.class);
