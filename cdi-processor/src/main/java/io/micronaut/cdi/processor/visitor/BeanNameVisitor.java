@@ -16,6 +16,7 @@
 package io.micronaut.cdi.processor.visitor;
 
 import io.micronaut.cdi.internal.metadata.CdiName;
+import io.micronaut.core.annotation.AnnotationMetadata;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.inject.ast.ClassElement;
 import io.micronaut.inject.ast.Element;
@@ -73,7 +74,7 @@ public final class BeanNameVisitor implements TypeElementVisitor<Object, Object>
         // the singleton pseudo-scope is read as Micronaut's own rather than into a CdiScope, and a class written
         // with it is a bean that may ask for the default name like any other
         if (SpecificationBeans.isBean(element)) {
-            nameIfAskedFor(element, defaultClassName(unqualified(element)));
+            nameIfAskedFor(element, element.getAnnotationMetadata(), defaultClassName(unqualified(element)));
             if (element.getAnnotationMetadata().hasStereotype(NAMED) && reachableFromAnExpression(context)) {
                 // a bean with a name is what an expression reaches, and an expression invokes a method through
                 // the executable metadata compiled for it rather than reflectively: the public methods of the
@@ -84,8 +85,11 @@ public final class BeanNameVisitor implements TypeElementVisitor<Object, Object>
             }
         }
         for (MemberElement producer : SpecificationBeans.producersOf(element)) {
-            nameIfAskedFor(producer, producer instanceof MethodElement method
-                ? defaultMethodName(method) : producer.getName());
+            // the metadata of a member carries what its class declares as well, and a Named the stereotype of the
+            // class carries names the class bean alone: a producer is named by what it declares itself
+            nameIfAskedFor(producer, producer.getAnnotationMetadata().getDeclaredMetadata(),
+                producer instanceof MethodElement method ? defaultMethodName(method) : producer.getName());
+            leaveUnnamedByItsClass(element, producer);
         }
     }
 
@@ -100,11 +104,11 @@ public final class BeanNameVisitor implements TypeElementVisitor<Object, Object>
     /**
      * Writes the default name where {@code Named} was declared, or carried by a stereotype, without one.
      */
-    private static void nameIfAskedFor(Element element, String defaultName) {
-        if (!element.getAnnotationMetadata().hasStereotype(NAMED)) {
+    private static void nameIfAskedFor(Element element, AnnotationMetadata read, String defaultName) {
+        if (!read.hasStereotype(NAMED)) {
             return;
         }
-        if (element.getAnnotationMetadata().stringValue(NAMED).filter(name -> !name.isEmpty()).isPresent()) {
+        if (read.stringValue(NAMED).filter(name -> !name.isEmpty()).isPresent()) {
             return;
         }
         if (element.hasDeclaredAnnotation(NAMED)) {
@@ -114,6 +118,20 @@ public final class BeanNameVisitor implements TypeElementVisitor<Object, Object>
         // the name came through a stereotype: the bean has the name, but not the Named qualifier — writing
         // the jakarta annotation would put Named among the bean's qualifiers, which section 2.6 does not
         element.annotate(CdiName.class, builder -> builder.value(defaultName));
+    }
+
+    /**
+     * Records that a producer has no name where only the class declaring it has one. Micronaut reads the metadata of
+     * a producer together with the metadata of its class, finds the {@code Named} of the class - the one a stereotype
+     * carries, without a value - and writes the default name of the member on it, which is no name of the producer
+     * (section 2.6). An empty {@link CdiName} says so: the name stereotypes give is the one read
+     * first, and the {@code Named} beside it is not taken for a qualifier of the bean.
+     */
+    private static void leaveUnnamedByItsClass(ClassElement declaring, MemberElement producer) {
+        if (declaring.getAnnotationMetadata().hasStereotype(NAMED)
+            && !producer.getAnnotationMetadata().getDeclaredMetadata().hasStereotype(NAMED)) {
+            producer.annotate(CdiName.class, builder -> builder.value(""));
+        }
     }
 
     /**

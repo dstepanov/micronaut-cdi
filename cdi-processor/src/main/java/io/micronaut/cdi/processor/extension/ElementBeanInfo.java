@@ -363,6 +363,8 @@ public sealed class ElementBeanInfo implements BeanInfo permits ElementIntercept
         return declared().stringValue("jakarta.inject.Named")
             // a stereotype-supplied default name is recorded as CdiName, with no Named materialized
             .or(() -> declared().stringValue(CdiName.class))
+            // an empty one records a producer that has no name, its class being named by a stereotype
+            .filter(name -> !name.isEmpty())
             .orElse(null);
     }
 
